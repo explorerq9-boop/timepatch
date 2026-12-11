@@ -28,7 +28,7 @@
             --cell-bg: #1e293b;
             --overlay: rgba(0, 0, 0, 0.7);
         }
-        .time-grid { grid-template-rows: repeat(24, minmax(0, 1fr)); height: calc(100vh - 7.5rem); gap: 1px; padding: 3px; background-color: var(--bg-grid); }
+        .time-grid { grid-template-rows: repeat(24, minmax(0, 1fr)); height: calc(100vh - 7.5rem); height: calc(100dvh - 7.5rem); gap: 1px; padding: 3px; background-color: var(--bg-grid); }
         .grid-15min { grid-template-columns: 46px repeat(4, minmax(0, 1fr)); }
         .time-cell { width: 100%; height: 100%; background: var(--cell-bg); border-radius: 3px; transition: all 0.15s ease; cursor: pointer; position: relative; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.03); }
         .dark .time-cell { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.03); }
@@ -61,3 +61,16 @@
         @keyframes toastSlideOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(-12px) scale(0.95); } }
 
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+
+        /* 现在所在的时间格 */
+        .time-cell.cell-now { box-shadow: inset 0 0 0 2px #86c06c; }
+        .time-cell.cell-now::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: #86c06c; box-shadow: 0 0 0 2px var(--cell-bg); animation: nowPulse 2s ease-in-out infinite; }
+        @keyframes nowPulse { 50% { opacity: .35; } }
+
+        /* 日记页当天汇总 */
+        .summary-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--bg-subtle); gap: 2px; }
+        .summary-bar > div { height: 100%; min-width: 3px; }
+        .summary-bar > div:first-child { border-radius: 99px 0 0 99px; }
+        .summary-bar > div:last-child { border-radius: 0 99px 99px 0; }
+
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

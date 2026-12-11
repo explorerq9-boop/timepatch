@@ -7,34 +7,13 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#86c06c">
     <title>时拼 - 时间记录</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        primary: {
-                            DEFAULT: '#86c06c',
-                            50: '#f2f8ee',
-                            100: '#e4f0dc',
-                            200: '#c8e1b9',
-                            300: '#a9d091',
-                            400: '#86c06c',
-                            500: '#6fa159',
-                            600: '#5a8548',
-                            700: '#476939',
-                            800: '#3a5530',
-                            900: '#31472a',
-                        },
-                        secondary: '#6fa159',
-                    },
-                }
-            }
-        }
-    </script>
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" href="./icon-192.png">
+    <link rel="apple-touch-icon" href="./icon-180.png">
+    <!-- 本地预编译的 Tailwind（改了 index.html / app.js 里的类名后需重新生成，见 README） -->
+    <link rel="stylesheet" href="./vendor/tailwind.css">
+    <script src="./vendor/chart.umd.min.js"></script>
+    <script src="./vendor/Sortable.min.js"></script>
     <link rel="stylesheet" href="./style.css">
 </head>
 <body class="transition-colors duration-300" style="background-color:var(--bg-app);color:var(--text-primary)">

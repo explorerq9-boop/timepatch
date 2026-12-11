@@ -122,14 +122,23 @@ function validateImportData(data) {
 // ================================================================
 // MODULE 4: 全局状态管理
 // ================================================================
+// 本地数据损坏时不至于整个页面打不开：退回默认值，原数据另存一份方便找回
+function loadJSON(key, fallback, check) {
+    var raw = localStorage.getItem(key);
+    if (raw == null) return fallback;
+    try { var v = JSON.parse(raw); if (check(v)) return v; } catch (e) {}
+    try { localStorage.setItem(key + '_corrupted_backup', raw); } catch (e) {}
+    setTimeout(function() { showToast('本地数据读取失败，已用默认值打开（原数据另存为 ' + key + '_corrupted_backup）', 'error', 6000); }, 500);
+    return fallback;
+}
 var appData = {
     currentDate: new Date(),
     statsDate: new Date(),
     activeTab: 'record',
     activeCategory: 'study',
     activeSubCategory: '阅读',
-    categories: JSON.parse(localStorage.getItem('categories')) || DEFAULT_CATEGORIES,
-    timeRecords: JSON.parse(localStorage.getItem('records')) || [],
+    categories: loadJSON('categories', DEFAULT_CATEGORIES, Array.isArray),
+    timeRecords: loadJSON('records', [], Array.isArray),
     timeGranularity: 15,
     isDragging: false,
     selectedCells: [],
@@ -273,7 +282,20 @@ function renderGrid() {
         }
     }
     grid.innerHTML = html;
+    markNowCell();
 }
+
+// 今天的时间格里，用描边标出"现在"所在的 15 分钟
+function markNowCell() {
+    var prev = document.querySelector('.cell-now');
+    if (prev) prev.classList.remove('cell-now');
+    var now = new Date();
+    if (formatDate(now) !== formatDate(appData.currentDate)) return;
+    var minute = Math.floor((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
+    var cell = document.querySelector('.time-cell[data-minute="' + minute + '"]');
+    if (cell) cell.classList.add('cell-now');
+}
+setInterval(markNowCell, 60000);
 
 function renderCategoryList() {
     var wrap = document.getElementById('category-list');
@@ -329,7 +351,7 @@ function renderDiary() {
     });
     if (currentGroup) mergedList.push(currentGroup);
 
-    var html = '';
+    var html = renderDaySummary(list);
     mergedList.forEach(function(group) {
         var c = appData.categories.find(function(x) { return x.id === group.cid; });
         var remark = group.originalRecords[0].remark || '';
@@ -359,6 +381,33 @@ function renderDiary() {
     wrap.innerHTML = html;
 }
 
+// 日记页顶部：当天已记录多久 + 各大类占比条
+function renderDaySummary(list) {
+    var byCat = {};
+    list.forEach(function(r) { byCat[r.cid] = (byCat[r.cid] || 0) + 15; });
+    var total = list.length * 15;
+    var parts = appData.categories.filter(function(c) { return byCat[c.id]; })
+        .sort(function(a, b) { return byCat[b.id] - byCat[a.id]; });
+    var bar = parts.map(function(c) {
+        return '<div style="width:' + (byCat[c.id] / total * 100) + '%;background:' + c.color + '" title="' + escapeHTML(c.name) + '"></div>';
+    }).join('');
+    var chips = parts.map(function(c) {
+        return '<div class="flex items-center gap-1.5 text-[12px]" style="color:var(--text-secondary)">' +
+            '<span class="w-2 h-2 rounded-full" style="background:' + c.color + '"></span>' + escapeHTML(c.name) +
+            '<span class="font-semibold" style="color:var(--text-primary)">' + formatDurationText(byCat[c.id]) + '</span></div>';
+    }).join('');
+    var pct = Math.round(total / 1440 * 100);
+    return '<div class="app-card p-4 day-summary">' +
+        '<div class="flex items-end justify-between mb-3">' +
+            '<div><div class="text-xs" style="color:var(--text-muted)">' + (formatDate(appData.currentDate) === formatDate(new Date()) ? '今天' : '这天') + '已记录</div>' +
+            '<div class="text-2xl font-bold tracking-tight" style="color:var(--text-primary)">' + formatDurationText(total) + '</div></div>' +
+            '<div class="text-xs" style="color:var(--text-muted)">占全天 <b style="color:#6fa159">' + pct + '%</b></div>' +
+        '</div>' +
+        '<div class="summary-bar">' + bar + '</div>' +
+        '<div class="flex flex-wrap gap-x-4 gap-y-1.5 mt-3">' + chips + '</div>' +
+    '</div>';
+}
+
 // ================================================================
 // MODULE 6: 统计功能
 // ================================================================
@@ -366,7 +415,7 @@ function getDateRange(period) {
     var now = new Date(appData.statsDate);
     var startDate = new Date(now), endDate = new Date(now);
     if (period === 'week') { var d = now.getDay() || 7; startDate.setDate(now.getDate()-d+1); endDate.setDate(now.getDate()+(7-d)); }
-    else if (period === 'month') { startDate.setDate(1); endDate.setMonth(endDate.getMonth()+1); endDate.setDate(0); }
+    else if (period === 'month') { startDate.setDate(1); endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0); }
     else if (period === 'year') { startDate.setMonth(0); startDate.setDate(1); endDate.setMonth(11); endDate.setDate(31); }
     startDate.setHours(0,0,0,0); endDate.setHours(23,59,59,999);
     return { startDate: startDate, endDate: endDate };
@@ -495,16 +544,31 @@ function renderStats(period) {
         }
     }
 
-    var datasets = stats.items.map(function(item) {
-        var lineData = stats.datesInRange.map(function(date) {
-            var val = stats.dailyStats[formatDate(date)][item.id] / 60;
-            return val;
+    // 横轴的点：周/月按天，年按月（每月合计）；还没到的日子不画（不再显示成 0 往下掉）
+    var todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+    var buckets;
+    if (period === 'year') {
+        buckets = [];
+        for (var mi = 0; mi < 12; mi++) buckets.push({ label: (mi + 1) + '月', dates: [], future: new Date(stats.startDate.getFullYear(), mi, 1) > todayEnd });
+        stats.datesInRange.forEach(function(date) { buckets[date.getMonth()].dates.push(date); });
+    } else {
+        buckets = stats.datesInRange.map(function(date) {
+            return {
+                label: period === 'week' ? ['周日','周一','周二','周三','周四','周五','周六'][date.getDay()] : date.getDate() + '日',
+                dates: [date], future: date > todayEnd
+            };
         });
-        if (lineData.every(function(v) { return v === 0; })) return null;
+    }
+    var datasets = stats.items.map(function(item) {
+        var lineData = buckets.map(function(bk) {
+            if (bk.future) return null;
+            return bk.dates.reduce(function(sum, date) { return sum + stats.dailyStats[formatDate(date)][item.id]; }, 0) / 60;
+        });
+        if (lineData.every(function(v) { return !v; })) return null;
         return {
             label: item.name, data: lineData,
             borderColor: item.color, backgroundColor: item.color + '20',
-            fill: true, tension: 0.4, pointRadius: 0, pointHoverRadius: 6, borderWidth: 2
+            fill: true, tension: 0.4, cubicInterpolationMode: 'monotone', spanGaps: false, pointRadius: 0, pointHoverRadius: 6, borderWidth: 2
         };
     }).filter(Boolean);
 
@@ -513,11 +577,7 @@ function renderStats(period) {
         if (lineChart) { lineChart.destroy(); lineChart = null; }
         lineContainer.innerHTML = '<div class="flex items-center justify-center h-full text-sm" style="color:var(--text-muted)">暂无趋势数据</div>';
     } else {
-        var lineLabels = stats.datesInRange.map(function(date) {
-            if (period === 'week') return ['周一','周二','周三','周四','周五','周六','周日'][date.getDay() || 6];
-            if (period === 'month') return date.getDate() + '日';
-            return date.getMonth() + 1 + '月';
-        });
+        var lineLabels = buckets.map(function(bk) { return bk.label; });
 
         if (!document.getElementById('line-chart')) {
             lineContainer.innerHTML = '<canvas id="line-chart"></canvas>';
@@ -533,7 +593,7 @@ function renderStats(period) {
                     interaction: { mode: 'index', intersect: false },
                     plugins: {
                         legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true, pointStyle: 'circle', color: textColor, font: { size: 11 } } },
-                        tooltip: { callbacks: { label: function(ctx) { return ' ' + ctx.dataset.label + ': ' + ctx.raw.toFixed(1) + '小时'; } } }
+                        tooltip: { callbacks: { label: function(ctx) { return ' ' + ctx.dataset.label + ': ' + (ctx.raw || 0).toFixed(1) + '小时'; } } }
                     },
                     scales: {
                         y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false }, ticks: { font: { size: 10 }, color: textColor } },
@@ -1070,7 +1130,8 @@ function initKeyboardShortcuts() {
 function initApp() {
     // Dark mode init
     var savedDarkMode = localStorage.getItem('darkMode');
-    if (savedDarkMode === 'true') document.documentElement.classList.add('dark');
+    // 没手动选过时跟随系统
+    if (savedDarkMode === 'true' || (savedDarkMode === null && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
 
     // Render
     renderHeader();
@@ -1100,9 +1161,10 @@ function initApp() {
             });
         });
 
-        var refreshing;
+        // 第一次安装时也会触发 controllerchange，那时不需要刷新；只有"新版本接管旧版本"才刷新
+        var refreshing, hadController = !!navigator.serviceWorker.controller;
         navigator.serviceWorker.addEventListener('controllerchange', function() {
-            if (refreshing) return;
+            if (refreshing || !hadController) return;
             refreshing = true;
             window.location.reload();
         });
